@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monthly Budget · V0.1 BETA</title>
+  <link rel="stylesheet" href="theme.css?v=0.1">
+  <link rel="stylesheet" href="style.css?v=0.1">
+</head>
+<body>
+  <header>
+    <h1>Monthly Budget</h1>
+  </header>
+
+  <div id="updateBanner" class="notice" hidden>
+    <span>Update ready.</span>
+    <button id="reloadAppBtn" type="button">Reload</button>
+  </div>
+
+  <div id="msg" role="status" aria-live="polite"></div>
+
+  <main id="mainView">
+    <section class="card" id="topCard">
+      <p id="headLabel">Left this month</p>
+      <p id="headline">£0.00</p>
+
+      <div id="monthBar">
+        <button id="prevMonth" type="button" aria-label="Previous month">&lsaquo;</button>
+        <button id="monthName" type="button">January 2027 &#9662;</button>
+        <button id="nextMonth" type="button" aria-label="Next month">&rsaquo;</button>
+      </div>
+
+      <div id="calBox">
+        <div id="swipe"></div>
+      </div>
+
+      <div class="rowBtns">
+        <button id="openSummaryBtn" type="button">Monthly summary</button>
+        <button id="openReportBtn" type="button">Query report</button>
+      </div>
+    </section>
+
+    <div id="notices"></div>
+
+    <section class="card">
+      <h2>Colour key</h2>
+      <div class="keyWrap">
+        <span class="key payday">Payday</span>
+        <span class="key bill">Monthly bill</span>
+        <span class="key sinking">Yearly sinking</span>
+        <span class="key spend">Logged spend</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 id="ytdTitle">Tax year totals</h2>
+      <table>
+        <tbody id="ytd"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Spending log</h2>
+      <div id="log"></div>
+    </section>
+  </main>
+
+  <section id="settingsView" hidden>
+    <fieldset>
+      <legend>Pay &amp; targets</legend>
+      <label>4-week net baseline (£) <input id="setBaseline" type="number" step="1" min="0"></label>
+      <label>Weekly food target (£) <input id="setWeeklyFood" type="number" step="1" min="0"></label>
+      <label><input id="setNotices" type="checkbox"> Show notices</label>
+      <button id="saveSettingsBtn" type="button">Save settings</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>Monthly bills</legend>
+      <div id="monthlyBillsList"></div>
+      <label>Name <input id="mBillName" type="text" placeholder="e.g. Broadband"></label>
+      <label>Amount (£) <input id="mBillAmount" type="number" step="0.01" min="0"></label>
+      <label>Day (1–28) <input id="mBillDay" type="number" min="1" max="28" value="1"></label>
+      <button id="addMonthlyBillBtn" type="button">Add monthly bill</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>Yearly sinking bills</legend>
+      <div id="yearlyBillsList"></div>
+      <label>Name <input id="yBillName" type="text" placeholder="e.g. Breakdown cover"></label>
+      <label>Yearly (£) <input id="yBillAmount" type="number" step="0.01" min="0"></label>
+      <label>Month (1–12) <input id="yBillMonth" type="number" min="1" max="12" value="4"></label>
+      <label>Day (1–28) <input id="yBillDay" type="number" min="1" max="28" value="1"></label>
+      <button id="addYearlyBillBtn" type="button">Add yearly bill</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>Backup &amp; reset</legend>
+      <div class="rowBtns">
+        <button id="exportBtn" type="button">Backup JSON</button>
+        <label class="file" style="flex:1;display:flex;align-items:center;justify-content:center;height:auto;padding:8px 10px;background:var(--glass);color:var(--text);font-size:1em;box-shadow:none;border:1px solid var(--glass-edge);">
+          Restore JSON
+          <input id="importFile" type="file" accept="application/json">
+        </label>
+      </div>
+      <button id="resetBtn" type="button" class="danger" style="margin-top:10px;width:100%;">Reset defaults</button>
+    </fieldset>
+  </section>
+
+  <section id="reportView" hidden>
+    <div class="bar rowBtns" style="margin-bottom:10px;">
+      <button id="closeReportBtn" type="button">Back</button>
+      <button id="copyReportBtn" type="button">Copy</button>
+      <button id="printReportBtn" type="button">Print / Save PDF</button>
+    </div>
+    <div id="reportBody"></div>
+  </section>
+
+  <nav class="dock" aria-label="Primary navigation">
+    <button id="primaryAddBtn" type="button" class="primaryAction">+ Log spending</button>
+    <div class="tabs">
+      <button id="tabMain" type="button" aria-current="true">Budget</button>
+      <button id="tabSettings" type="button">Settings</button>
+    </div>
+  </nav>
+
+  <div id="dayPop" hidden></div>
+
+  <dialog id="dayDlg">
+    <h2 id="dayTitle">Day</h2>
+    <p id="dayInfo" class="soft"></p>
+    <div id="daySpends"></div>
+    <label>Item <input id="dayLabel" type="text" placeholder="e.g. Tesco shop"></label>
+    <label>Amount (£) <input id="dayAmount" type="number" step="0.01" min="0"></label>
+    <label>Bucket
+      <select id="dayBucket">
+        <option value="Food">Food</option>
+        <option value="Fuel">Fuel</option>
+        <option value="House">House</option>
+        <option value="Other">Other</option>
+      </select>
+    </label>
+    <div class="rowBtns">
+      <button id="addSpendBtn" type="button">Save item</button>
+      <button type="button" onclick="document.getElementById('dayDlg').close()">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="monthDlg">
+    <h2 id="monthDlgTitle">Month summary</h2>
+    <table id="summaryTable"></table>
+    <label>Actual net pay (£) <input id="payslipNetInput" type="number" step="0.01" min="0" placeholder="Blank = baseline"></label>
+    <label style="display:none;"><input id="payslipNote" type="text"></label>
+    <div class="rowBtns">
+      <button id="savePayslipBtn" type="button">Save net pay</button>
+      <button id="copySummaryBtn" type="button" class="copy" style="margin-top:0;">Copy</button>
+    </div>
+    <button type="button" style="margin-top:8px;width:100%;" onclick="document.getElementById('monthDlg').close()">Close</button>
+  </dialog>
+
+  <dialog id="pickDlg">
+    <div class="yearBar">
+      <button id="prevTaxYear" type="button" aria-label="Previous tax year">&lsaquo;</button>
+      <h2 id="taxYearLabel">Tax year</h2>
+      <button id="nextTaxYear" type="button" aria-label="Next tax year">&rsaquo;</button>
+    </div>
+    <div id="pickGrid"></div>
+    <button type="button" style="width:100%;" onclick="document.getElementById('pickDlg').close()">Close</button>
+  </dialog>
+
+  <dialog id="confirmDlg">
+    <h2>Are you sure?</h2>
+    <p id="confirmText"></p>
+    <div class="rowBtns">
+      <button id="confirmDangerBtn" type="button" class="danger" disabled>Wait 3s…</button>
+      <button type="button" onclick="document.getElementById('confirmDlg').close()">Cancel</button>
+    </div>
+  </dialog>
+
+  <footer>Stored on this phone · UK time · V0.1 BETA</footer>
+
+  <script src="helpers.js?v=0.1"></script>
+  <script src="app.js?v=0.1"></script>
+</body>
+</html>
