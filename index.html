@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Monthly Budget · V0.1 BETA</title>
-  <link rel="stylesheet" href="theme.css?v=0.1">
-  <link rel="stylesheet" href="style.css?v=0.1">
+  <title>Monthly Budget · V0.2 BETA</title>
+  <link rel="stylesheet" href="theme.css?v=0.2">
+  <link rel="stylesheet" href="style.css?v=0.2">
 </head>
 <body>
   <header>
@@ -19,11 +19,55 @@
 
   <div id="msg" role="status" aria-live="polite"></div>
 
-  <main id="mainView">
-    <section class="card" id="topCard">
-      <p id="headLabel">Left this month</p>
+  <!-- HOME: Calm Safe to Spend view -->
+  <main id="homeView">
+    <section class="card">
+      <p class="soft" id="homeMonthHeading" style="margin:0 0 2px;font-size:0.88em;"></p>
+      <p id="headLabel">Safe to spend</p>
       <p id="headline">£0.00</p>
+      <span id="statusPill" class="statusPill ok">Green · Safe to spend</span>
 
+      <div class="payslipStrip">
+        <span id="payslipSummaryText"><strong>£3,500.00</strong> <small>(4-wk baseline)</small></span>
+        <button id="openPayslipBtn" type="button">Add payslip</button>
+      </div>
+
+      <table class="breakdownTable" id="homeBreakdown"></table>
+
+      <div id="foodBar" class="barWrap"></div>
+      <div id="funBar" class="barWrap"></div>
+
+      <div class="rowBtns">
+        <button id="openReportBtn" type="button">Query report</button>
+      </div>
+    </section>
+
+    <div id="notices"></div>
+
+    <section class="card">
+      <h2>Savings goals</h2>
+      <div id="savingsGoalsHome"></div>
+    </section>
+
+    <section class="card">
+      <h2>72-hour impulse pause</h2>
+      <div id="impulseList"></div>
+      <div class="rowBtns" style="margin-top:10px;">
+        <input id="impulseLabel" type="text" placeholder="Want to buy…" style="flex:1.5;min-width:0;">
+        <input id="impulseAmount" type="number" step="0.01" min="0" placeholder="£" style="flex:0.8;min-width:0;">
+        <button id="addImpulseBtn" type="button" style="flex:0.7;">Park</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Recent spending</h2>
+      <div id="log"></div>
+    </section>
+  </main>
+
+  <!-- PLANNED: Calendar, bills & tax year totals -->
+  <section id="plannedView" hidden>
+    <section class="card">
       <div id="monthBar">
         <button id="prevMonth" type="button" aria-label="Previous month">&lsaquo;</button>
         <button id="monthName" type="button">January 2027 &#9662;</button>
@@ -34,21 +78,11 @@
         <div id="swipe"></div>
       </div>
 
-      <div class="rowBtns">
-        <button id="openSummaryBtn" type="button">Monthly summary</button>
-        <button id="openReportBtn" type="button">Query report</button>
-      </div>
-    </section>
-
-    <div id="notices"></div>
-
-    <section class="card">
-      <h2>Colour key</h2>
       <div class="keyWrap">
         <span class="key payday">Payday</span>
         <span class="key bill">Monthly bill</span>
-        <span class="key sinking">Yearly sinking</span>
-        <span class="key spend">Logged spend</span>
+        <span class="key sinking">Yearly servicing</span>
+        <span class="key spend">Spend</span>
       </div>
     </section>
 
@@ -58,18 +92,15 @@
         <tbody id="ytd"></tbody>
       </table>
     </section>
+  </section>
 
-    <section class="card">
-      <h2>Spending log</h2>
-      <div id="log"></div>
-    </section>
-  </main>
-
+  <!-- SETTINGS -->
   <section id="settingsView" hidden>
     <fieldset>
-      <legend>Pay &amp; targets</legend>
+      <legend>Targets &amp; defaults</legend>
       <label>4-week net baseline (£) <input id="setBaseline" type="number" step="1" min="0"></label>
       <label>Weekly food target (£) <input id="setWeeklyFood" type="number" step="1" min="0"></label>
+      <label>Monthly fun money (£) <input id="setFunMoney" type="number" step="1" min="0"></label>
       <label><input id="setNotices" type="checkbox"> Show notices</label>
       <button id="saveSettingsBtn" type="button">Save settings</button>
     </fieldset>
@@ -84,13 +115,22 @@
     </fieldset>
 
     <fieldset>
-      <legend>Yearly sinking bills</legend>
+      <legend>Yearly servicing &amp; sinking bills</legend>
       <div id="yearlyBillsList"></div>
-      <label>Name <input id="yBillName" type="text" placeholder="e.g. Breakdown cover"></label>
+      <label>Name <input id="yBillName" type="text" placeholder="e.g. Car MOT"></label>
       <label>Yearly (£) <input id="yBillAmount" type="number" step="0.01" min="0"></label>
       <label>Month (1–12) <input id="yBillMonth" type="number" min="1" max="12" value="4"></label>
       <label>Day (1–28) <input id="yBillDay" type="number" min="1" max="28" value="1"></label>
       <button id="addYearlyBillBtn" type="button">Add yearly bill</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>Savings goals</legend>
+      <div id="savingsGoalsList"></div>
+      <label>Goal name <input id="gName" type="text" placeholder="e.g. Moving buffer"></label>
+      <label>Target (£) <input id="gTarget" type="number" step="1" min="1"></label>
+      <label>Current (£) <input id="gBalance" type="number" step="1" min="0" value="0"></label>
+      <button id="addGoalBtn" type="button">Add goal</button>
     </fieldset>
 
     <fieldset>
@@ -106,6 +146,7 @@
     </fieldset>
   </section>
 
+  <!-- In-app report view -->
   <section id="reportView" hidden>
     <div class="bar rowBtns" style="margin-bottom:10px;">
       <button id="closeReportBtn" type="button">Back</button>
@@ -115,15 +156,32 @@
     <div id="reportBody"></div>
   </section>
 
+  <!-- Floating bottom dock -->
   <nav class="dock" aria-label="Primary navigation">
     <button id="primaryAddBtn" type="button" class="primaryAction">+ Log spending</button>
     <div class="tabs">
-      <button id="tabMain" type="button" aria-current="true">Budget</button>
+      <button id="tabHome" type="button" aria-current="true">Home</button>
+      <button id="tabPlanned" type="button">Planned</button>
       <button id="tabSettings" type="button">Settings</button>
     </div>
   </nav>
 
   <div id="dayPop" hidden></div>
+
+  <dialog id="payslipDlg">
+    <h2 id="payslipDlgTitle">Payslip</h2>
+    <label>Actual net pay (£) <input id="payslipNetInput" type="number" step="0.01" min="0" placeholder="Blank = baseline"></label>
+    <label>Pay cycle
+      <select id="payslipCycle">
+        <option value="4">4-week month</option>
+        <option value="5">5-week month (extra week!)</option>
+      </select>
+    </label>
+    <div class="rowBtns">
+      <button id="savePayslipBtn" type="button">Save payslip</button>
+      <button type="button" onclick="document.getElementById('payslipDlg').close()">Close</button>
+    </div>
+  </dialog>
 
   <dialog id="dayDlg">
     <h2 id="dayTitle">Day</h2>
@@ -134,7 +192,7 @@
     <label>Bucket
       <select id="dayBucket">
         <option value="Food">Food</option>
-        <option value="Fuel">Fuel</option>
+        <option value="Fun">Fun</option>
         <option value="House">House</option>
         <option value="Other">Other</option>
       </select>
@@ -143,18 +201,6 @@
       <button id="addSpendBtn" type="button">Save item</button>
       <button type="button" onclick="document.getElementById('dayDlg').close()">Close</button>
     </div>
-  </dialog>
-
-  <dialog id="monthDlg">
-    <h2 id="monthDlgTitle">Month summary</h2>
-    <table id="summaryTable"></table>
-    <label>Actual net pay (£) <input id="payslipNetInput" type="number" step="0.01" min="0" placeholder="Blank = baseline"></label>
-    <label style="display:none;"><input id="payslipNote" type="text"></label>
-    <div class="rowBtns">
-      <button id="savePayslipBtn" type="button">Save net pay</button>
-      <button id="copySummaryBtn" type="button" class="copy" style="margin-top:0;">Copy</button>
-    </div>
-    <button type="button" style="margin-top:8px;width:100%;" onclick="document.getElementById('monthDlg').close()">Close</button>
   </dialog>
 
   <dialog id="pickDlg">
@@ -176,9 +222,9 @@
     </div>
   </dialog>
 
-  <footer>Stored on this phone · UK time · V0.1 BETA</footer>
+  <footer>Stored on this phone · UK time · V0.2 BETA</footer>
 
-  <script src="helpers.js?v=0.1"></script>
-  <script src="app.js?v=0.1"></script>
+  <script src="helpers.js?v=0.2"></script>
+  <script src="app.js?v=0.2"></script>
 </body>
 </html>

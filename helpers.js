@@ -1,5 +1,5 @@
-/* Shared helpers for Monthly Budget (V0.1 BETA) — UK time & localStorage */
-const BUDGET_PREFIX = "budget_v01_";
+/* Shared helpers for Monthly Budget (V0.2 BETA) — UK time & localStorage */
+const BUDGET_PREFIX = "budget_v02_";
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTHS_LONG = [
   "January", "February", "March", "April", "May", "June",
@@ -19,7 +19,7 @@ function storeSet(key, value) {
   try {
     localStorage.setItem(BUDGET_PREFIX + key, JSON.stringify(value));
   } catch {
-    // Ignore quota errors in private browsing
+    // Ignore quota errors
   }
 }
 
@@ -33,9 +33,7 @@ function fmtMoney(n) {
 }
 
 function toIsoDate(year, monthIndex, day) {
-  const m = String(monthIndex + 1).padStart(2, "0");
-  const d = String(day).padStart(2, "0");
-  return `${year}-${m}-${d}`;
+  return `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function ukTodayIso() {
@@ -67,14 +65,9 @@ function paydayIsoForMonth(year, monthIndex) {
   return toIsoDate(year, monthIndex, d);
 }
 
-/* UK tax year starts 6 April. Returns { startYear, label }. */
+/* UK tax year starts 6 April. */
 function taxYearFor(year, monthIndex) {
-  const afterApr5 = monthIndex > 3 || (monthIndex === 3 && true);
   const startYear = monthIndex >= 3 ? year : year - 1;
-  if (monthIndex === 2) {
-    // March is before 6 April
-    return { startYear: year - 1, label: `${year - 1}/${String(year).slice(-2)}` };
-  }
   return { startYear, label: `${startYear}/${String(startYear + 1).slice(-2)}` };
 }
 
@@ -100,4 +93,10 @@ function fallbackCopy(text, onDone) {
   try { document.execCommand("copy"); } catch {}
   document.body.removeChild(ta);
   if (onDone) onDone();
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
 }

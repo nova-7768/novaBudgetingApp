@@ -1,8 +1,8 @@
-# Code Overview — V0.1 BETA
+# Code Overview — V0.2 BETA
 
-- `index.html`: App shell, main card, Settings view, in-app report view, dialogs, and bottom dock.
-- `theme.css`: Option D (Berry & Peach) variables (`--accent`, `--accent-2`, day states).
-- `style.css`: Layout, frosted glass cards, swipe container, expandable rows, and print styles.
-- `helpers.js`: `localStorage` wrapper (`budget_v01_`), UK date helpers, payday calculator, tax year helper, copy helper.
-- `app.js`: State, calendar rendering, swipe/hold gestures, payslip net entry, tax-year totals, backup/restore, 3-second confirmation, and `sw.js` registration.
-- `sw.js`: Cache-first offline service worker (`budget-v0.1`).
+- `index.html`: Three-tab shell (`Home`, `Planned`, `Settings`), floating bottom dock, dialogs (`payslipDlg`, `dayDlg`, `pickDlg`, `confirmDlg`), and in-app report view.
+- `theme.css`: Option D (Berry & Peach) variables (`--accent`, `--accent-2`, traffic-light pills, calendar day states).
+- `style.css`: Frosted glass layout, progress bars, swipeable calendar, expandable totals, animations.
+- `helpers.js`: `localStorage` wrapper (`budget_v02_`), UK date helpers, payday calculator (23 Dec rule), tax year helper, copy helper, HTML escaper.
+- `app.js`: Safe-to-spend & left-to-save calculations, 4/5-week payslip handling, savings goals, 72-hour impulse pause, calendar gestures, tax-year totals, backup/restore, 3-second confirmation, `sw.js` registration.
+- `sw.js`: Cache-first offline service worker (`budget-v0.2`).

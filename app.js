@@ -1,7 +1,9 @@
-/* Monthly Budget App (V0.1 BETA) */
+/* Monthly Budget App — V0.2 BETA (Safe to Spend + Planned Calendar) */
 const DEFAULT_SETTINGS = {
   baselineNet: 3500,
   weeklyFoodTarget: 110,
+  funMoneyMonthly: 200,
+  savingsTargetMonthly: 0,
   showNotices: true
 };
 
@@ -18,12 +20,19 @@ const DEFAULT_YEARLY_BILLS = [
   { id: "home_ins", name: "Home insurance", amount: 240, month: 4, day: 5 }
 ];
 
+const DEFAULT_SAVINGS_GOALS = [
+  { id: "efund", name: "Emergency fund", balance: 0, target: 5000 },
+  { id: "holiday", name: "Holiday", balance: 0, target: 1500 }
+];
+
 let state = {
   settings: Object.assign({}, DEFAULT_SETTINGS, storeGet("settings", {})),
   monthlyBills: storeGet("monthlyBills", DEFAULT_MONTHLY_BILLS),
   yearlyBills: storeGet("yearlyBills", DEFAULT_YEARLY_BILLS),
-  payslips: storeGet("payslips", {}),      // { "YYYY-MM": netAmount }
-  spends: storeGet("spends", {}),        // { "YYYY-MM-DD": [ { id, label, amount, bucket } ] }
+  savingsGoals: storeGet("savingsGoals", DEFAULT_SAVINGS_GOALS),
+  payslips: storeGet("payslips", {}),   // { "YYYY-MM": { net: number, cycle: 4|5 } }
+  spends: storeGet("spends", {}),       // { "YYYY-MM-DD": [ { id, label, amount, bucket } ] }
+  impulsePark: storeGet("impulsePark", []), // [ { id, label, amount, addedAtMs } ]
   dismissed: storeGet("dismissed", {})
 };
 
@@ -31,7 +40,6 @@ const todayIso = ukTodayIso();
 const [initY, initM] = todayIso.split("-").map(Number);
 let viewYear = initY;
 let viewMonth = initM - 1;
-let activeTab = "main";
 let pickTaxYearStart = taxYearFor(viewYear, viewMonth).startYear;
 let selectedDayIso = null;
 let holdTimer = null;
@@ -44,9 +52,18 @@ function saveAll() {
   storeSet("settings", state.settings);
   storeSet("monthlyBills", state.monthlyBills);
   storeSet("yearlyBills", state.yearlyBills);
+  storeSet("savingsGoals", state.savingsGoals);
   storeSet("payslips", state.payslips);
   storeSet("spends", state.spends);
+  storeSet("impulsePark", state.impulsePark);
   storeSet("dismissed", state.dismissed);
+}
+
+function getPayslipForMonth(key) {
+  const raw = state.payslips[key];
+  if (raw == null) return null;
+  if (typeof raw === "number") return { net: raw, cycle: 4 };
+  return { net: Number(raw.net) || 0, cycle: Number(raw.cycle) === 5 ? 5 : 4 };
 }
 
 function monthlyBillsTotal() {
@@ -72,6 +89,12 @@ function monthSpendsList(year, monthIndex) {
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
+function monthBucketTotal(year, monthIndex, bucketName) {
+  return monthSpendsList(year, monthIndex)
+    .filter(x => x.bucket === bucketName)
+    .reduce((s, x) => s + (Number(x.amount) || 0), 0);
+}
+
 function monthSpendTotal(year, monthIndex) {
   return monthSpendsList(year, monthIndex).reduce((s, x) => s + (Number(x.amount) || 0), 0);
 }
@@ -81,57 +104,117 @@ function daySpendTotal(iso) {
 }
 
 function billsOnDay(year, monthIndex, day) {
-  const mBills = state.monthlyBills.filter(b => Number(b.day) === day).map(b => ({ name: b.name, amount: b.amount, kind: "Monthly" }));
+  const mBills = state.monthlyBills.filter(b => Number(b.day) === day)
+    .map(b => ({ name: b.name, amount: b.amount, kind: "Monthly" }));
   const yBills = state.yearlyBills.filter(b => Number(b.month) === (monthIndex + 1) && Number(b.day) === day)
-    .map(b => ({ name: b.name, amount: b.amount, kind: "Yearly sinking" }));
+    .map(b => ({ name: b.name, amount: b.amount, kind: "Yearly servicing" }));
   return mBills.concat(yBills);
 }
 
-function monthSummaryData(year, monthIndex) {
+function calcMonth(year, monthIndex) {
   const key = monthKey(year, monthIndex);
-  const hasNet = Object.prototype.hasOwnProperty.call(state.payslips, key);
-  const netPay = hasNet ? Number(state.payslips[key]) : Number(state.settings.baselineNet) || 0;
+  const slip = getPayslipForMonth(key);
+  const hasNet = slip !== null;
+  const cycle = hasNet ? slip.cycle : 4;
+  const netPay = hasNet ? slip.net : Number(state.settings.baselineNet) || 0;
   const fixedBills = monthlyBillsTotal();
   const sinking = sinkingPerMonth();
-  const spent = monthSpendTotal(year, monthIndex);
-  const remaining = netPay - fixedBills - sinking - spent;
-  const surplusVsBaseline = hasNet ? netPay - (Number(state.settings.baselineNet) || 0) : 0;
-  return { key, hasNet, netPay, fixedBills, sinking, spent, remaining, surplusVsBaseline };
+  const foodTarget = (Number(state.settings.weeklyFoodTarget) || 0) * cycle;
+  const funAllowance = Number(state.settings.funMoneyMonthly) || 0;
+  const foodSpent = monthBucketTotal(year, monthIndex, "Food");
+  const funSpent = monthBucketTotal(year, monthIndex, "Fun");
+  const otherSpent = monthSpendTotal(year, monthIndex) - foodSpent - funSpent;
+  const totalSpent = foodSpent + funSpent + otherSpent;
+
+  /* Safe to spend = food + fun allowance + unallocated buffer remaining after bills & servicing */
+  const leftAfterCommitted = netPay - fixedBills - sinking;
+  const safeToSpend = leftAfterCommitted - totalSpent;
+  const leftToSave = leftAfterCommitted - foodTarget - funAllowance - otherSpent;
+  const extraWeek = cycle === 5 ? Math.max(0, netPay - (Number(state.settings.baselineNet) || 0)) : 0;
+
+  return {
+    key, hasNet, cycle, netPay, fixedBills, sinking,
+    foodTarget, funAllowance, foodSpent, funSpent, otherSpent, totalSpent,
+    leftAfterCommitted, safeToSpend, leftToSave, extraWeek
+  };
 }
 
-function renderHeadline() {
-  const s = monthSummaryData(viewYear, viewMonth);
+function renderHome() {
+  const c = calcMonth(viewYear, viewMonth);
+  document.getElementById("homeMonthHeading").textContent = `${MONTHS_LONG[viewMonth]} ${viewYear}`;
   document.getElementById("headLabel").textContent =
-    s.hasNet ? "Left this month (actual net payslip)" : "Left this month (4-week baseline estimate)";
+    c.hasNet ? `Safe to spend (${c.cycle}-week payslip)` : "Safe to spend (4-week baseline)";
   const el = document.getElementById("headline");
-  el.textContent = fmtMoney(s.remaining);
-  el.style.color = s.remaining < 0 ? "#fda4af" : "var(--accent-2)";
+  el.textContent = fmtMoney(c.safeToSpend);
+
+  const pill = document.getElementById("statusPill");
+  pill.classList.remove("ok", "warn", "bad");
+  if (c.safeToSpend < 0) {
+    pill.textContent = "Red · Over budget";
+    pill.classList.add("bad");
+  } else if (c.safeToSpend < 250) {
+    pill.textContent = "Amber · Keep it tight";
+    pill.classList.add("warn");
+  } else {
+    pill.textContent = "Green · Safe to spend";
+    pill.classList.add("ok");
+  }
+
+  document.getElementById("payslipSummaryText").innerHTML = c.hasNet
+    ? `<strong>${fmtMoney(c.netPay)}</strong> <small>(${c.cycle}-wk payslip)</small>`
+    : `<strong>${fmtMoney(c.netPay)}</strong> <small>(4-wk baseline)</small>`;
+
+  const rows = [
+    ["Net pay", fmtMoney(c.netPay), ""],
+    ["Monthly bills", "-" + fmtMoney(c.fixedBills), ""],
+    ["Yearly servicing slice", "-" + fmtMoney(c.sinking), ""],
+    ["Spending logged so far", "-" + fmtMoney(c.totalSpent), ""],
+    ["Left to save (after food & fun)", fmtMoney(Math.max(0, c.leftToSave)), "highlight"]
+  ];
+  document.getElementById("homeBreakdown").innerHTML = rows.map(([k, v, cls]) =>
+    `<tr class="${cls}"><td>${k}</td><td>${v}</td></tr>`
+  ).join("");
+
+  renderBar("foodBar", "Food & living", c.foodSpent, c.foodTarget);
+  renderBar("funBar", "Guilt-free fun money", c.funSpent, c.funAllowance);
+
+  renderNotices(c);
+  renderImpulseList();
+  renderRecentLog();
 }
 
-function renderNotices() {
+function renderBar(id, title, spent, target) {
+  const wrap = document.getElementById(id);
+  const pct = target > 0 ? Math.min(100, Math.round((spent / target) * 100)) : 0;
+  const cls = spent > target && target > 0 ? "bad" : (pct >= 80 ? "warn" : "");
+  const left = target - spent;
+  wrap.innerHTML = `
+    <div class="barHead">
+      <span>${title}</span>
+      <span>${fmtMoney(spent)} / ${fmtMoney(target)} <small>(${left >= 0 ? fmtMoney(left) + " left" : fmtMoney(Math.abs(left)) + " over"})</small></span>
+    </div>
+    <div class="barTrack"><div class="barFill ${cls}" style="width:${pct}%"></div></div>
+  `;
+}
+
+function renderNotices(c) {
   const box = document.getElementById("notices");
   box.innerHTML = "";
   if (!state.settings.showNotices) return;
-  const s = monthSummaryData(viewYear, viewMonth);
-  const notices = [];
-  if (!s.hasNet) {
-    notices.push({
-      id: "no_pay_" + s.key,
-      text: `No payslip net pay entered for ${MONTHS_SHORT[viewMonth]} ${viewYear} yet. Using ${fmtMoney(s.netPay)} baseline in Monthly summary.`
-    });
-  } else if (s.surplusVsBaseline >= 300) {
-    notices.push({
-      id: "surplus_" + s.key,
-      text: `Extra ${fmtMoney(s.surplusVsBaseline)} above your ${fmtMoney(state.settings.baselineNet)} baseline — consider ring-fencing it for sinking funds or moving costs.`
+  const list = [];
+  if (!c.hasNet) {
+    list.push({
+      id: "nopay_" + c.key,
+      text: `Add your ${MONTHS_SHORT[viewMonth]} payslip above to replace the ${fmtMoney(state.settings.baselineNet)} baseline.`
     });
   }
-  if (s.remaining < 0) {
-    notices.push({
-      id: "over_" + s.key,
-      text: `Outgoings and spending are ${fmtMoney(Math.abs(s.remaining))} over this month's net figure.`
+  if (c.cycle === 5 && c.extraWeek > 0) {
+    list.push({
+      id: "extra5_" + c.key,
+      text: `5-week month! Extra ${fmtMoney(c.extraWeek)} above baseline — move it straight to your Emergency fund or Holiday pot.`
     });
   }
-  for (const n of notices) {
+  for (const n of list) {
     if (state.dismissed[n.id]) continue;
     const div = document.createElement("div");
     div.className = "notice";
@@ -143,17 +226,76 @@ function renderNotices() {
     btn.addEventListener("click", () => {
       state.dismissed[n.id] = true;
       saveAll();
-      renderNotices();
+      renderNotices(c);
     });
     div.append(span, btn);
     box.appendChild(div);
   }
 }
 
+function renderImpulseList() {
+  const box = document.getElementById("impulseList");
+  box.innerHTML = "";
+  if (!state.impulsePark.length) {
+    box.innerHTML = '<p class="soft" style="margin:4px 0;">Nothing parked. Pause non-urgent buys here for 72 hours.</p>';
+    return;
+  }
+  const now = Date.now();
+  state.impulsePark.forEach((item, idx) => {
+    const hrs = Math.floor((now - item.addedAtMs) / 3600000);
+    const left = Math.max(0, 72 - hrs);
+    const row = document.createElement("div");
+    row.className = "listRow";
+    row.innerHTML = `<span>${escapeHtml(item.label)} <strong>${fmtMoney(item.amount)}</strong><span class="miniTag">${left === 0 ? "Ready to decide" : left + "h left"}</span></span>`;
+    const btns = document.createElement("span");
+    btns.style.display = "flex";
+    btns.style.gap = "4px";
+    const skipBtn = document.createElement("button");
+    skipBtn.type = "button";
+    skipBtn.textContent = "Skip";
+    skipBtn.addEventListener("click", () => {
+      state.impulsePark.splice(idx, 1);
+      saveAll();
+      renderImpulseList();
+      setMsg("Skipped! Kept that money safe.");
+    });
+    const buyBtn = document.createElement("button");
+    buyBtn.type = "button";
+    buyBtn.textContent = "Log";
+    buyBtn.addEventListener("click", () => {
+      if (!state.spends[todayIso]) state.spends[todayIso] = [];
+      state.spends[todayIso].push({ id: String(Date.now()), label: item.label, amount: item.amount, bucket: "Fun" });
+      state.impulsePark.splice(idx, 1);
+      saveAll();
+      renderAll();
+      setMsg("Moved to Fun money log.");
+    });
+    btns.append(skipBtn, buyBtn);
+    row.appendChild(btns);
+    box.appendChild(row);
+  });
+}
+
+function renderRecentLog() {
+  const list = document.getElementById("log");
+  list.innerHTML = "";
+  const items = monthSpendsList(viewYear, viewMonth);
+  if (!items.length) {
+    list.innerHTML = '<p class="soft">No spending logged this month yet.</p>';
+    return;
+  }
+  for (const item of items.slice(0, 12)) {
+    const row = document.createElement("div");
+    row.className = "listRow";
+    row.innerHTML = `<span><strong>${item.date.slice(-2)} ${MONTHS_SHORT[viewMonth]}</strong> · ${escapeHtml(item.label)} <span class="miniTag">${escapeHtml(item.bucket)}</span></span><strong>${fmtMoney(item.amount)}</strong>`;
+    list.appendChild(row);
+  }
+}
+
 function renderCalendar(animClass) {
   document.getElementById("monthName").textContent = `${MONTHS_LONG[viewMonth]} ${viewYear} ▾`;
   const paydayIso = paydayIsoForMonth(viewYear, viewMonth);
-  const firstDow = (new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay() + 6) % 7; // Mon=0
+  const firstDow = (new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay() + 6) % 7;
   const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
 
   const table = document.createElement("table");
@@ -185,7 +327,7 @@ function renderCalendar(animClass) {
       const bills = billsOnDay(viewYear, viewMonth, day);
       const spent = daySpendTotal(iso);
       const isPay = iso === paydayIso;
-      const hasYearly = bills.some(b => b.kind === "Yearly sinking");
+      const hasYearly = bills.some(b => b.kind === "Yearly servicing");
       const hasMonthly = bills.some(b => b.kind === "Monthly");
 
       if (iso === todayIso) td.classList.add("today");
@@ -254,61 +396,58 @@ function showDayPop(iso, day, x, y) {
   if (isPay) lines.push("Expected payday");
   if (bills.length) lines.push("Bills: " + bills.map(b => `${b.name} (${fmtMoney(b.amount)})`).join(", "));
   if (spent > 0) lines.push(`Logged spend: ${fmtMoney(spent)}`);
-  if (!isPay && !bills.length && spent === 0) lines.push("Nothing scheduled or logged");
+  if (!isPay && !bills.length && spent === 0) lines.push("Nothing scheduled");
 
   const pop = document.getElementById("dayPop");
   pop.innerHTML = lines.join("<br>");
   pop.hidden = false;
-  const left = Math.min(window.innerWidth - 220, Math.max(8, (x || 120) - 70));
-  const top = Math.max(8, (y || 140) - 96);
-  pop.style.left = left + "px";
-  pop.style.top = top + "px";
+  pop.style.left = Math.min(window.innerWidth - 220, Math.max(8, (x || 120) - 70)) + "px";
+  pop.style.top = Math.max(8, (y || 140) - 96) + "px";
 }
 
 function hideDayPop() {
   document.getElementById("dayPop").hidden = true;
 }
 
-function openDayDialog(iso, day) {
-  selectedDayIso = iso;
-  const bills = billsOnDay(viewYear, viewMonth, day);
-  const items = state.spends[iso] || [];
-  const isPay = iso === paydayIsoForMonth(viewYear, viewMonth);
-
-  document.getElementById("dayTitle").textContent = `${iso}${isPay ? " · Payday" : ""}`;
-  const info = document.getElementById("dayInfo");
-  const parts = [];
-  if (isPay) parts.push("Payday (last working day; 23 Dec in December).");
-  if (bills.length) parts.push("Bills due: " + bills.map(b => `${b.name} ${fmtMoney(b.amount)}`).join(", "));
-  info.textContent = parts.join(" ") || "No bills due on this day.";
-
-  const list = document.getElementById("daySpends");
-  list.innerHTML = "";
-  for (const item of items) {
+function renderSavingsGoals() {
+  const box = document.getElementById("savingsGoalsHome");
+  box.innerHTML = "";
+  state.savingsGoals.forEach((g, idx) => {
+    const pct = g.target > 0 ? Math.min(100, Math.round((g.balance / g.target) * 100)) : 0;
+    const div = document.createElement("div");
+    div.className = "barWrap";
+    div.innerHTML = `
+      <div class="barHead">
+        <span><strong>${escapeHtml(g.name)}</strong></span>
+        <span>${fmtMoney(g.balance)} / ${fmtMoney(g.target)} (${pct}%)</span>
+      </div>
+      <div class="barTrack"><div class="barFill" style="width:${pct}%"></div></div>
+    `;
     const row = document.createElement("div");
-    row.className = "listRow";
-    row.innerHTML = `<span>${escapeHtml(item.label)} <small>(${escapeHtml(item.bucket)})</small> <strong>${fmtMoney(item.amount)}</strong></span>`;
-    const del = document.createElement("button");
-    del.type = "button";
-    del.textContent = "Remove";
-    del.addEventListener("click", () => {
-      state.spends[iso] = (state.spends[iso] || []).filter(x => x.id !== item.id);
-      if (!state.spends[iso].length) delete state.spends[iso];
+    row.className = "rowBtns";
+    row.style.marginTop = "4px";
+    const add50 = document.createElement("button");
+    add50.type = "button";
+    add50.textContent = "+£50";
+    add50.addEventListener("click", () => {
+      state.savingsGoals[idx].balance = (Number(g.balance) || 0) + 50;
       saveAll();
-      openDayDialog(iso, day);
-      renderAll();
+      renderSavingsGoals();
+      renderSettings();
     });
-    row.appendChild(del);
-    list.appendChild(row);
-  }
-
-  document.getElementById("dayLabel").value = "";
-  document.getElementById("dayAmount").value = "";
-  document.getElementById("dayDlg").showModal();
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const add200 = document.createElement("button");
+    add200.type = "button";
+    add200.textContent = "+£200";
+    add200.addEventListener("click", () => {
+      state.savingsGoals[idx].balance = (Number(g.balance) || 0) + 200;
+      saveAll();
+      renderSavingsGoals();
+      renderSettings();
+    });
+    row.append(add50, add200);
+    div.appendChild(row);
+    box.appendChild(div);
+  });
 }
 
 function renderYtd() {
@@ -319,24 +458,23 @@ function renderYtd() {
     [ty.startYear, 7], [ty.startYear, 8], [ty.startYear, 9], [ty.startYear, 10],
     [ty.startYear, 11], [ty.startYear + 1, 0], [ty.startYear + 1, 1], [ty.startYear + 1, 2]
   ];
-
   let netSum = 0, fixedSum = 0, sinkSum = 0, spendSum = 0;
   const rows = months.map(([y, m]) => {
-    const s = monthSummaryData(y, m);
-    netSum += s.netPay;
-    fixedSum += s.fixedBills;
-    sinkSum += s.sinking;
-    spendSum += s.spent;
-    return { y, m, s };
+    const c = calcMonth(y, m);
+    netSum += c.netPay;
+    fixedSum += c.fixedBills;
+    sinkSum += c.sinking;
+    spendSum += c.totalSpent;
+    return { y, m, c };
   });
 
   const tbody = document.getElementById("ytd");
   tbody.innerHTML = "";
   const summaryRows = [
-    { key: "net", label: "Net pay (actual / baseline)", total: netSum, lines: rows.map(r => `${MONTHS_SHORT[r.m]} ${r.y}: ${fmtMoney(r.s.netPay)}${r.s.hasNet ? "" : " (est)"}`) },
+    { key: "net", label: "Net pay", total: netSum, lines: rows.map(r => `${MONTHS_SHORT[r.m]} ${r.y}: ${fmtMoney(r.c.netPay)}${r.c.hasNet ? "" : " (baseline)"}`) },
     { key: "fixed", label: "Monthly bills", total: fixedSum, lines: state.monthlyBills.map(b => `${b.name} (day ${b.day}): ${fmtMoney(b.amount)}/mo`) },
-    { key: "sink", label: "Yearly sinking slice", total: sinkSum, lines: state.yearlyBills.map(b => `${b.name}: ${fmtMoney(b.amount)}/yr (${fmtMoney(b.amount / 12)}/mo)`) },
-    { key: "spend", label: "Logged spending", total: spendSum, lines: rows.filter(r => r.s.spent > 0).map(r => `${MONTHS_SHORT[r.m]} ${r.y}: ${fmtMoney(r.s.spent)}`) }
+    { key: "sink", label: "Yearly servicing slice", total: sinkSum, lines: state.yearlyBills.map(b => `${b.name}: ${fmtMoney(b.amount)}/yr (${fmtMoney(b.amount / 12)}/mo)`) },
+    { key: "spend", label: "Logged spending", total: spendSum, lines: rows.filter(r => r.c.totalSpent > 0).map(r => `${MONTHS_SHORT[r.m]} ${r.y}: ${fmtMoney(r.c.totalSpent)}`) }
   ];
 
   for (const r of summaryRows) {
@@ -344,7 +482,7 @@ function renderYtd() {
     tr.className = "expands";
     const expanded = expandedYtdRow === r.key;
     tr.setAttribute("aria-expanded", String(expanded));
-    tr.innerHTML = `<td>${r.label}</td><td class="total">${fmtMoney(r.total)}</td>`;
+    tr.innerHTML = `<td>${r.label}</td><td style="text-align:right;font-weight:700;color:var(--accent-2);">${fmtMoney(r.total)}</td>`;
     tr.addEventListener("click", () => {
       expandedYtdRow = expandedYtdRow === r.key ? null : r.key;
       renderYtd();
@@ -376,30 +514,16 @@ function renderYtd() {
   }
 }
 
-function renderLog() {
-  const list = document.getElementById("log");
-  list.innerHTML = "";
-  const items = monthSpendsList(viewYear, viewMonth);
-  if (!items.length) {
-    list.innerHTML = '<p class="soft">No spending logged for this month yet.</p>';
-    return;
-  }
-  for (const item of items.slice(0, 20)) {
-    const row = document.createElement("div");
-    row.className = "listRow";
-    row.innerHTML = `<span><strong>${item.date}</strong> · ${escapeHtml(item.label)} <small>(${escapeHtml(item.bucket)})</small></span><strong>${fmtMoney(item.amount)}</strong>`;
-    list.appendChild(row);
-  }
-}
-
 function renderSettings() {
   const bEl = document.getElementById("setBaseline");
   const wEl = document.getElementById("setWeeklyFood");
+  const fEl = document.getElementById("setFunMoney");
   const nEl = document.getElementById("setNotices");
   bEl.value = state.settings.baselineNet;
   wEl.value = state.settings.weeklyFoodTarget;
+  fEl.value = state.settings.funMoneyMonthly;
   nEl.checked = Boolean(state.settings.showNotices);
-  for (const el of [bEl, wEl, nEl]) el.classList.remove("changed");
+  for (const el of [bEl, wEl, fEl, nEl]) el.classList.remove("changed");
 
   const mBox = document.getElementById("monthlyBillsList");
   mBox.innerHTML = "";
@@ -413,7 +537,6 @@ function renderSettings() {
     del.addEventListener("click", () => {
       state.monthlyBills.splice(idx, 1);
       saveAll();
-      renderSettings();
       renderAll();
     });
     row.appendChild(del);
@@ -432,25 +555,107 @@ function renderSettings() {
     del.addEventListener("click", () => {
       state.yearlyBills.splice(idx, 1);
       saveAll();
-      renderSettings();
       renderAll();
     });
     row.appendChild(del);
     yBox.appendChild(row);
   });
+
+  const sBox = document.getElementById("savingsGoalsList");
+  sBox.innerHTML = "";
+  state.savingsGoals.forEach((g, idx) => {
+    const row = document.createElement("div");
+    row.className = "listRow";
+    row.innerHTML = `<span>${escapeHtml(g.name)} · <strong>${fmtMoney(g.balance)}</strong> / ${fmtMoney(g.target)}</span>`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "Remove";
+    del.addEventListener("click", () => {
+      state.savingsGoals.splice(idx, 1);
+      saveAll();
+      renderAll();
+    });
+    row.appendChild(del);
+    sBox.appendChild(row);
+  });
+}
+
+function openDayDialog(iso, day) {
+  selectedDayIso = iso;
+  const bills = billsOnDay(viewYear, viewMonth, day);
+  const items = state.spends[iso] || [];
+  const isPay = iso === paydayIsoForMonth(viewYear, viewMonth);
+
+  document.getElementById("dayTitle").textContent = `${iso}${isPay ? " · Payday" : ""}`;
+  const parts = [];
+  if (isPay) parts.push("Expected payday (last working day; 23 Dec in December).");
+  if (bills.length) parts.push("Bills due: " + bills.map(b => `${b.name} ${fmtMoney(b.amount)}`).join(", "));
+  document.getElementById("dayInfo").textContent = parts.join(" ") || "No bills due on this day.";
+
+  const list = document.getElementById("daySpends");
+  list.innerHTML = "";
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "listRow";
+    row.innerHTML = `<span>${escapeHtml(item.label)} <span class="miniTag">${escapeHtml(item.bucket)}</span> <strong>${fmtMoney(item.amount)}</strong></span>`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "Remove";
+    del.addEventListener("click", () => {
+      state.spends[iso] = (state.spends[iso] || []).filter(x => x.id !== item.id);
+      if (!state.spends[iso].length) delete state.spends[iso];
+      saveAll();
+      openDayDialog(iso, day);
+      renderAll();
+    });
+    row.appendChild(del);
+    list.appendChild(row);
+  }
+
+  document.getElementById("dayLabel").value = "";
+  document.getElementById("dayAmount").value = "";
+  document.getElementById("dayDlg").showModal();
+}
+
+function openPayslipDialog() {
+  const key = monthKey(viewYear, viewMonth);
+  const slip = getPayslipForMonth(key);
+  document.getElementById("payslipDlgTitle").textContent = `Payslip · ${MONTHS_LONG[viewMonth]} ${viewYear}`;
+  document.getElementById("payslipNetInput").value = slip ? slip.net : "";
+  document.getElementById("payslipCycle").value = slip ? String(slip.cycle) : "4";
+  document.getElementById("payslipDlg").showModal();
+}
+
+function openQueryReport() {
+  const c = calcMonth(viewYear, viewMonth);
+  const items = monthSpendsList(viewYear, viewMonth);
+  const rowsHtml = items.length
+    ? items.map(i => `<tr><td>${i.date}</td><td>${escapeHtml(i.label)}</td><td>${escapeHtml(i.bucket)}</td><td>${fmtMoney(i.amount)}</td></tr>`).join("")
+    : '<tr><td colspan="4">No spending logged this month.</td></tr>';
+  document.getElementById("reportBody").innerHTML = `
+    <h2>Budget report — ${MONTHS_LONG[viewMonth]} ${viewYear}</h2>
+    <p>Expected payday: <strong>${paydayIsoForMonth(viewYear, viewMonth)}</strong> (${c.cycle}-week pay cycle)</p>
+    <p>Net pay: <strong>${fmtMoney(c.netPay)}</strong> · Monthly bills: <strong>${fmtMoney(c.fixedBills)}</strong> · Yearly servicing/mo: <strong>${fmtMoney(c.sinking)}</strong> · Spent: <strong>${fmtMoney(c.totalSpent)}</strong> · Safe to spend: <strong>${fmtMoney(c.safeToSpend)}</strong></p>
+    <h3>Logged spending</h3>
+    <table><thead><tr><th>Date</th><th>Item</th><th>Bucket</th><th>Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+  `;
+  document.body.classList.add("reporting");
+  document.getElementById("reportView").hidden = false;
+}
+
+function switchTab(tabName) {
+  document.getElementById("homeView").hidden = tabName !== "home";
+  document.getElementById("plannedView").hidden = tabName !== "planned";
+  document.getElementById("settingsView").hidden = tabName !== "settings";
+  for (const [id, name] of [["tabHome", "home"], ["tabPlanned", "planned"], ["tabSettings", "settings"]]) {
+    const btn = document.getElementById(id);
+    if (name === tabName) btn.setAttribute("aria-current", "true");
+    else btn.removeAttribute("aria-current");
+  }
 }
 
 function setMsg(text) {
   document.getElementById("msg").textContent = text;
-}
-
-function renderAll(animClass) {
-  renderHeadline();
-  renderNotices();
-  renderCalendar(animClass);
-  renderYtd();
-  renderLog();
-  renderSettings();
 }
 
 function changeMonth(delta) {
@@ -487,237 +692,6 @@ function setupSwipe() {
   swipe.addEventListener("pointercancel", finish);
 }
 
-function openMonthSummary() {
-  const s = monthSummaryData(viewYear, viewMonth);
-  document.getElementById("monthDlgTitle").textContent = `${MONTHS_LONG[viewMonth]} ${viewYear} summary`;
-  document.getElementById("payslipNetInput").value = s.hasNet ? s.netPay : "";
-  document.getElementById("payslipNote").value = "";
-  const weeklySpend = s.spent / 4;
-  const rows = [
-    ["Net pay used", `${fmtMoney(s.netPay)}${s.hasNet ? " (payslip)" : " (baseline)"}`],
-    ["4-week baseline", fmtMoney(state.settings.baselineNet)],
-    ["Monthly bills", fmtMoney(s.fixedBills)],
-    ["Yearly sinking / mo", fmtMoney(s.sinking)],
-    ["Logged spending", fmtMoney(s.spent)],
-    ["Avg weekly spend (÷4)", fmtMoney(weeklySpend)],
-    ["Weekly food target", fmtMoney(state.settings.weeklyFoodTarget)],
-    ["Remaining", fmtMoney(s.remaining)]
-  ];
-  document.getElementById("summaryTable").innerHTML =
-    rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
-  document.getElementById("monthDlg").showModal();
-}
-
-function openQueryReport() {
-  const s = monthSummaryData(viewYear, viewMonth);
-  const items = monthSpendsList(viewYear, viewMonth);
-  const rowsHtml = items.length
-    ? items.map(i => `<tr><td>${i.date}</td><td>${escapeHtml(i.label)}</td><td>${escapeHtml(i.bucket)}</td><td>${fmtMoney(i.amount)}</td></tr>`).join("")
-    : '<tr><td colspan="4">No spending logged this month.</td></tr>';
-  document.getElementById("reportBody").innerHTML = `
-    <h2>Budget report — ${MONTHS_LONG[viewMonth]} ${viewYear}</h2>
-    <p>Expected payday: <strong>${paydayIsoForMonth(viewYear, viewMonth)}</strong></p>
-    <p>Net pay used: <strong>${fmtMoney(s.netPay)}</strong> · Monthly bills: <strong>${fmtMoney(s.fixedBills)}</strong> · Sinking/mo: <strong>${fmtMoney(s.sinking)}</strong> · Spent: <strong>${fmtMoney(s.spent)}</strong> · Remaining: <strong>${fmtMoney(s.remaining)}</strong></p>
-    <h3>Logged spending</h3>
-    <table><thead><tr><th>Date</th><th>Item</th><th>Bucket</th><th>Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-  `;
-  document.body.classList.add("reporting");
-  document.getElementById("reportView").hidden = false;
-}
-
-function armDanger(action, label) {
-  pendingDangerAction = action;
-  const btn = document.getElementById("confirmDangerBtn");
-  btn.disabled = true;
-  btn.textContent = "Wait 3s…";
-  document.getElementById("confirmText").textContent = label;
-  document.getElementById("confirmDlg").showModal();
-  clearTimeout(confirmTimer);
-  let left = 3;
-  confirmTimer = setInterval(() => {
-    left--;
-    if (left <= 0) {
-      clearInterval(confirmTimer);
-      btn.disabled = false;
-      btn.textContent = "Confirm";
-    } else {
-      btn.textContent = `Wait ${left}s…`;
-    }
-  }, 1000);
-}
-
-function bindEvents() {
-  document.getElementById("tabMain").addEventListener("click", () => {
-    activeTab = "main";
-    document.getElementById("mainView").hidden = false;
-    document.getElementById("settingsView").hidden = true;
-    document.getElementById("tabMain").setAttribute("aria-current", "true");
-    document.getElementById("tabSettings").removeAttribute("aria-current");
-  });
-  document.getElementById("tabSettings").addEventListener("click", () => {
-    activeTab = "settings";
-    document.getElementById("mainView").hidden = true;
-    document.getElementById("settingsView").hidden = false;
-    document.getElementById("tabSettings").setAttribute("aria-current", "true");
-    document.getElementById("tabMain").removeAttribute("aria-current");
-  });
-
-  document.getElementById("primaryAddBtn").addEventListener("click", () => {
-    const iso = (viewYear === initY && viewMonth === initM - 1) ? todayIso : toIsoDate(viewYear, viewMonth, 1);
-    openDayDialog(iso, Number(iso.slice(-2)));
-  });
-
-  document.getElementById("prevMonth").addEventListener("click", () => changeMonth(-1));
-  document.getElementById("nextMonth").addEventListener("click", () => changeMonth(1));
-  document.getElementById("monthName").addEventListener("click", () => {
-    pickTaxYearStart = taxYearFor(viewYear, viewMonth).startYear;
-    renderMonthPicker();
-    document.getElementById("pickDlg").showModal();
-  });
-  document.getElementById("prevTaxYear").addEventListener("click", () => { pickTaxYearStart--; renderMonthPicker(); });
-  document.getElementById("nextTaxYear").addEventListener("click", () => { pickTaxYearStart++; renderMonthPicker(); });
-
-  document.getElementById("openSummaryBtn").addEventListener("click", openMonthSummary);
-  document.getElementById("openReportBtn").addEventListener("click", openQueryReport);
-  document.getElementById("closeReportBtn").addEventListener("click", () => {
-    document.body.classList.remove("reporting");
-    document.getElementById("reportView").hidden = true;
-  });
-  document.getElementById("printReportBtn").addEventListener("click", () => window.print());
-  document.getElementById("copyReportBtn").addEventListener("click", () => {
-    copyText(document.getElementById("reportBody").innerText, () => setMsg("Report copied."));
-  });
-
-  document.getElementById("savePayslipBtn").addEventListener("click", () => {
-    const raw = document.getElementById("payslipNetInput").value.trim();
-    const key = monthKey(viewYear, viewMonth);
-    if (raw === "") {
-      delete state.payslips[key];
-    } else {
-      const val = Number(raw);
-      if (!Number.isFinite(val) || val < 0) { setMsg("Enter a valid net pay amount."); return; }
-      state.payslips[key] = val;
-    }
-    saveAll();
-    document.getElementById("monthDlg").close();
-    renderAll();
-    setMsg("Saved payslip net pay.");
-  });
-  document.getElementById("copySummaryBtn").addEventListener("click", () => {
-    copyText(document.getElementById("summaryTable").innerText, () => setMsg("Summary copied."));
-  });
-
-  document.getElementById("addSpendBtn").addEventListener("click", () => {
-    const label = document.getElementById("dayLabel").value.trim() || "Spending";
-    const amount = Number(document.getElementById("dayAmount").value);
-    const bucket = document.getElementById("dayBucket").value;
-    if (!Number.isFinite(amount) || amount <= 0) { setMsg("Enter a positive amount."); return; }
-    if (!state.spends[selectedDayIso]) state.spends[selectedDayIso] = [];
-    state.spends[selectedDayIso].push({ id: String(Date.now()) + Math.random().toString(36).slice(2, 6), label, amount, bucket });
-    saveAll();
-    document.getElementById("dayDlg").close();
-    renderAll();
-    setMsg("Logged spending.");
-  });
-
-  for (const id of ["setBaseline", "setWeeklyFood", "setNotices"]) {
-    document.getElementById(id).addEventListener("input", (e) => e.target.classList.add("changed"));
-    document.getElementById(id).addEventListener("change", (e) => e.target.classList.add("changed"));
-  }
-  document.getElementById("saveSettingsBtn").addEventListener("click", () => {
-    state.settings.baselineNet = Number(document.getElementById("setBaseline").value) || 3500;
-    state.settings.weeklyFoodTarget = Number(document.getElementById("setWeeklyFood").value) || 110;
-    state.settings.showNotices = document.getElementById("setNotices").checked;
-    saveAll();
-    renderSettings();
-    renderAll();
-    setMsg("Settings saved.");
-  });
-
-  document.getElementById("addMonthlyBillBtn").addEventListener("click", () => {
-    const name = document.getElementById("mBillName").value.trim();
-    const amount = Number(document.getElementById("mBillAmount").value);
-    const day = Math.min(28, Math.max(1, Number(document.getElementById("mBillDay").value) || 1));
-    if (!name || !Number.isFinite(amount) || amount <= 0) return;
-    state.monthlyBills.push({ id: String(Date.now()), name, amount, day });
-    document.getElementById("mBillName").value = "";
-    document.getElementById("mBillAmount").value = "";
-    saveAll();
-    renderSettings();
-    renderAll();
-  });
-
-  document.getElementById("addYearlyBillBtn").addEventListener("click", () => {
-    const name = document.getElementById("yBillName").value.trim();
-    const amount = Number(document.getElementById("yBillAmount").value);
-    const month = Math.min(12, Math.max(1, Number(document.getElementById("yBillMonth").value) || 4));
-    const day = Math.min(28, Math.max(1, Number(document.getElementById("yBillDay").value) || 1));
-    if (!name || !Number.isFinite(amount) || amount <= 0) return;
-    state.yearlyBills.push({ id: String(Date.now()), name, amount, month, day });
-    document.getElementById("yBillName").value = "";
-    document.getElementById("yBillAmount").value = "";
-    saveAll();
-    renderSettings();
-    renderAll();
-  });
-
-  document.getElementById("exportBtn").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `budget-backup-${todayIso}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
-
-  document.getElementById("importFile").addEventListener("change", async (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    try {
-      const parsed = JSON.parse(await f.text());
-      state = Object.assign({
-        settings: DEFAULT_SETTINGS,
-        monthlyBills: DEFAULT_MONTHLY_BILLS,
-        yearlyBills: DEFAULT_YEARLY_BILLS,
-        payslips: {},
-        spends: {},
-        dismissed: {}
-      }, parsed);
-      saveAll();
-      renderAll();
-      setMsg("Backup restored.");
-    } catch {
-      setMsg("Could not read that backup file.");
-    }
-    e.target.value = "";
-  });
-
-  document.getElementById("resetBtn").addEventListener("click", () => {
-    armDanger(() => {
-      state = {
-        settings: Object.assign({}, DEFAULT_SETTINGS),
-        monthlyBills: DEFAULT_MONTHLY_BILLS.slice(),
-        yearlyBills: DEFAULT_YEARLY_BILLS.slice(),
-        payslips: {},
-        spends: {},
-        dismissed: {}
-      };
-      saveAll();
-      renderAll();
-      setMsg("Reset to defaults.");
-    }, "Reset all bills, payslips and logged spending back to defaults?");
-  });
-
-  document.getElementById("confirmDangerBtn").addEventListener("click", () => {
-    if (pendingDangerAction) pendingDangerAction();
-    pendingDangerAction = null;
-    document.getElementById("confirmDlg").close();
-  });
-
-  setupSwipe();
-}
-
 function renderMonthPicker() {
   document.getElementById("taxYearLabel").textContent =
     `Tax year ${pickTaxYearStart}/${String(pickTaxYearStart + 1).slice(-2)}`;
@@ -743,11 +717,226 @@ function renderMonthPicker() {
   }
 }
 
+function armDanger(action, label) {
+  pendingDangerAction = action;
+  const btn = document.getElementById("confirmDangerBtn");
+  btn.disabled = true;
+  btn.textContent = "Wait 3s…";
+  document.getElementById("confirmText").textContent = label;
+  document.getElementById("confirmDlg").showModal();
+  clearTimeout(confirmTimer);
+  let left = 3;
+  confirmTimer = setInterval(() => {
+    left--;
+    if (left <= 0) {
+      clearInterval(confirmTimer);
+      btn.disabled = false;
+      btn.textContent = "Confirm";
+    } else {
+      btn.textContent = `Wait ${left}s…`;
+    }
+  }, 1000);
+}
+
+function renderAll(animClass) {
+  renderHome();
+  renderSavingsGoals();
+  renderCalendar(animClass);
+  renderYtd();
+  renderSettings();
+}
+
+function bindEvents() {
+  document.getElementById("tabHome").addEventListener("click", () => switchTab("home"));
+  document.getElementById("tabPlanned").addEventListener("click", () => switchTab("planned"));
+  document.getElementById("tabSettings").addEventListener("click", () => switchTab("settings"));
+
+  document.getElementById("primaryAddBtn").addEventListener("click", () => {
+    const iso = (viewYear === initY && viewMonth === initM - 1) ? todayIso : toIsoDate(viewYear, viewMonth, 1);
+    openDayDialog(iso, Number(iso.slice(-2)));
+  });
+
+  document.getElementById("openPayslipBtn").addEventListener("click", openPayslipDialog);
+  document.getElementById("savePayslipBtn").addEventListener("click", () => {
+    const raw = document.getElementById("payslipNetInput").value.trim();
+    const cycle = Number(document.getElementById("payslipCycle").value) === 5 ? 5 : 4;
+    const key = monthKey(viewYear, viewMonth);
+    if (raw === "") {
+      delete state.payslips[key];
+    } else {
+      const val = Number(raw);
+      if (!Number.isFinite(val) || val < 0) { setMsg("Enter a valid net pay figure."); return; }
+      state.payslips[key] = { net: val, cycle };
+    }
+    saveAll();
+    document.getElementById("payslipDlg").close();
+    renderAll();
+    setMsg("Saved payslip.");
+  });
+
+  document.getElementById("addImpulseBtn").addEventListener("click", () => {
+    const label = document.getElementById("impulseLabel").value.trim();
+    const amount = Number(document.getElementById("impulseAmount").value);
+    if (!label || !Number.isFinite(amount) || amount <= 0) return;
+    state.impulsePark.push({ id: String(Date.now()), label, amount, addedAtMs: Date.now() });
+    document.getElementById("impulseLabel").value = "";
+    document.getElementById("impulseAmount").value = "";
+    saveAll();
+    renderImpulseList();
+    setMsg("Parked for 72 hours.");
+  });
+
+  document.getElementById("addSpendBtn").addEventListener("click", () => {
+    const label = document.getElementById("dayLabel").value.trim() || "Spending";
+    const amount = Number(document.getElementById("dayAmount").value);
+    const bucket = document.getElementById("dayBucket").value;
+    if (!Number.isFinite(amount) || amount <= 0) { setMsg("Enter a positive amount."); return; }
+    if (!state.spends[selectedDayIso]) state.spends[selectedDayIso] = [];
+    state.spends[selectedDayIso].push({ id: String(Date.now()) + Math.random().toString(36).slice(2, 6), label, amount, bucket });
+    saveAll();
+    document.getElementById("dayDlg").close();
+    renderAll();
+    setMsg("Logged spending.");
+  });
+
+  document.getElementById("prevMonth").addEventListener("click", () => changeMonth(-1));
+  document.getElementById("nextMonth").addEventListener("click", () => changeMonth(1));
+  document.getElementById("monthName").addEventListener("click", () => {
+    pickTaxYearStart = taxYearFor(viewYear, viewMonth).startYear;
+    renderMonthPicker();
+    document.getElementById("pickDlg").showModal();
+  });
+  document.getElementById("prevTaxYear").addEventListener("click", () => { pickTaxYearStart--; renderMonthPicker(); });
+  document.getElementById("nextTaxYear").addEventListener("click", () => { pickTaxYearStart++; renderMonthPicker(); });
+
+  document.getElementById("openReportBtn").addEventListener("click", openQueryReport);
+  document.getElementById("closeReportBtn").addEventListener("click", () => {
+    document.body.classList.remove("reporting");
+    document.getElementById("reportView").hidden = true;
+  });
+  document.getElementById("printReportBtn").addEventListener("click", () => window.print());
+  document.getElementById("copyReportBtn").addEventListener("click", () => {
+    copyText(document.getElementById("reportBody").innerText, () => setMsg("Report copied."));
+  });
+
+  for (const id of ["setBaseline", "setWeeklyFood", "setFunMoney", "setNotices"]) {
+    document.getElementById(id).addEventListener("input", (e) => e.target.classList.add("changed"));
+    document.getElementById(id).addEventListener("change", (e) => e.target.classList.add("changed"));
+  }
+  document.getElementById("saveSettingsBtn").addEventListener("click", () => {
+    state.settings.baselineNet = Number(document.getElementById("setBaseline").value) || 3500;
+    state.settings.weeklyFoodTarget = Number(document.getElementById("setWeeklyFood").value) || 110;
+    state.settings.funMoneyMonthly = Number(document.getElementById("setFunMoney").value) || 0;
+    state.settings.showNotices = document.getElementById("setNotices").checked;
+    saveAll();
+    renderAll();
+    setMsg("Settings saved.");
+  });
+
+  document.getElementById("addMonthlyBillBtn").addEventListener("click", () => {
+    const name = document.getElementById("mBillName").value.trim();
+    const amount = Number(document.getElementById("mBillAmount").value);
+    const day = Math.min(28, Math.max(1, Number(document.getElementById("mBillDay").value) || 1));
+    if (!name || !Number.isFinite(amount) || amount <= 0) return;
+    state.monthlyBills.push({ id: String(Date.now()), name, amount, day });
+    document.getElementById("mBillName").value = "";
+    document.getElementById("mBillAmount").value = "";
+    saveAll();
+    renderAll();
+  });
+
+  document.getElementById("addYearlyBillBtn").addEventListener("click", () => {
+    const name = document.getElementById("yBillName").value.trim();
+    const amount = Number(document.getElementById("yBillAmount").value);
+    const month = Math.min(12, Math.max(1, Number(document.getElementById("yBillMonth").value) || 4));
+    const day = Math.min(28, Math.max(1, Number(document.getElementById("yBillDay").value) || 1));
+    if (!name || !Number.isFinite(amount) || amount <= 0) return;
+    state.yearlyBills.push({ id: String(Date.now()), name, amount, month, day });
+    document.getElementById("yBillName").value = "";
+    document.getElementById("yBillAmount").value = "";
+    saveAll();
+    renderAll();
+  });
+
+  document.getElementById("addGoalBtn").addEventListener("click", () => {
+    const name = document.getElementById("gName").value.trim();
+    const target = Number(document.getElementById("gTarget").value);
+    const balance = Number(document.getElementById("gBalance").value) || 0;
+    if (!name || !Number.isFinite(target) || target <= 0) return;
+    state.savingsGoals.push({ id: String(Date.now()), name, target, balance });
+    document.getElementById("gName").value = "";
+    document.getElementById("gTarget").value = "";
+    document.getElementById("gBalance").value = "";
+    saveAll();
+    renderAll();
+  });
+
+  document.getElementById("exportBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `budget-backup-${todayIso}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  document.getElementById("importFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text());
+      state = Object.assign({
+        settings: DEFAULT_SETTINGS,
+        monthlyBills: DEFAULT_MONTHLY_BILLS,
+        yearlyBills: DEFAULT_YEARLY_BILLS,
+        savingsGoals: DEFAULT_SAVINGS_GOALS,
+        payslips: {},
+        spends: {},
+        impulsePark: [],
+        dismissed: {}
+      }, parsed);
+      saveAll();
+      renderAll();
+      setMsg("Backup restored.");
+    } catch {
+      setMsg("Could not read that backup file.");
+    }
+    e.target.value = "";
+  });
+
+  document.getElementById("resetBtn").addEventListener("click", () => {
+    armDanger(() => {
+      state = {
+        settings: Object.assign({}, DEFAULT_SETTINGS),
+        monthlyBills: DEFAULT_MONTHLY_BILLS.slice(),
+        yearlyBills: DEFAULT_YEARLY_BILLS.slice(),
+        savingsGoals: DEFAULT_SAVINGS_GOALS.slice(),
+        payslips: {},
+        spends: {},
+        impulsePark: [],
+        dismissed: {}
+      };
+      saveAll();
+      renderAll();
+      setMsg("Reset to defaults.");
+    }, "Reset all bills, savings goals, payslips and spending back to defaults?");
+  });
+
+  document.getElementById("confirmDangerBtn").addEventListener("click", () => {
+    if (pendingDangerAction) pendingDangerAction();
+    pendingDangerAction = null;
+    document.getElementById("confirmDlg").close();
+  });
+
+  setupSwipe();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
   renderAll();
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=0.1").then(reg => {
+    navigator.serviceWorker.register("./sw.js?v=0.2").then(reg => {
       reg.addEventListener("updatefound", () => {
         const nw = reg.installing;
         if (!nw) return;
