@@ -1,28 +1,28 @@
-/* BUDGET APP THEME (Option D: Berry & Peach) — V0.2 BETA */
+/* TACHO PAY THEME: change the values, save, reload. Layout lives in style.css. */
 :root {
   /* Background: a gradient between two colours, with two soft glows */
-  --bg-top: #261029;
-  --bg-bottom: #120c1a;
-  --glow-1: rgba(236, 72, 153, 0.35);   /* berry */
-  --glow-2: rgba(253, 186, 116, 0.22);  /* peach */
+  --bg-top: #1b1036;
+  --bg-bottom: #0b1c2e;
+  --glow-1: rgba(139, 92, 246, 0.45);   /* purple */
+  --glow-2: rgba(34, 211, 238, 0.30);   /* cyan */
 
   /* Text and accents */
-  --text: #fdf2f8;
-  --text-soft: #d6b8d9;
-  --accent: #ec4899;
-  --accent-2: #fdba74;
-  --on-accent: #190814;                 /* high-contrast text on accent buttons */
+  --text: #f3f0ff;
+  --text-soft: #b9b3d6;
+  --purple: #8b5cf6;
+  --cyan: #22d3ee;
+  --on-accent: #0d0a1f;                 /* text on purple/cyan buttons */
 
   /* Frosted glass */
-  --glass: rgba(255, 255, 255, 0.08);
-  --glass-strong: rgba(38, 16, 41, 0.86);
+  --glass: rgba(255, 255, 255, 0.08);   /* last number: 0 = clear, 1 = solid */
+  --glass-strong: rgba(30, 20, 60, 0.72);
   --glass-edge: rgba(255, 255, 255, 0.18);
   --blur: 14px;
 
   /* Shape and depth */
-  --radius: 20px;
-  --radius-small: 12px;
-  --shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  --radius: 20px;                       /* cards */
+  --radius-small: 12px;                 /* inputs and calendar days */
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.40);
 
   /* Size and spacing */
   --font: system-ui, sans-serif;
@@ -31,14 +31,11 @@
   --gap: 14px;
   --file-button-height: 58px;
 
-  /* Traffic light status pills */
-  --ok-bg: #86efac;     --ok-text: #052e16;
-  --warn-bg: #fde047;   --warn-text: #3b2a00;
-  --bad-bg: #fda4af;    --bad-text: #4c0519;
-
-  /* Calendar day states (Planned screen) */
-  --payday-bg: #fbcfe8;      --payday-text: #3b0726;
-  --bill-bg: #fed7aa;        --bill-text: #431407;
-  --spend-bg: rgba(236, 72, 153, 0.26);
-  --sinking-bg: #f5d0fe;     --sinking-text: #3b0764;
+  /* Days and weeks: met the hours / under the hours / marked days */
+  --met-bg: #86efac;    --met-text: #052e16;
+  --under-bg: #fde047;  --under-text: #3b2a00;
+  --marked-bg: rgba(34, 211, 238, 0.25);
 }
+
+/* Projected (guessed) days */
+:root { --projected-bg: #c4b5fd; --projected-text: #1e1147; }
