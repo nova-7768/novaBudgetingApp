@@ -1,4 +1,4 @@
-/* BUDGET APP THEME (Option D: Berry & Peach) — V0.1 BETA */
+/* BUDGET APP THEME (Option D: Berry & Peach) — V0.2 BETA */
 :root {
   /* Background: a gradient between two colours, with two soft glows */
   --bg-top: #261029;
@@ -15,7 +15,7 @@
 
   /* Frosted glass */
   --glass: rgba(255, 255, 255, 0.08);
-  --glass-strong: rgba(38, 16, 41, 0.82);
+  --glass-strong: rgba(38, 16, 41, 0.86);
   --glass-edge: rgba(255, 255, 255, 0.18);
   --blur: 14px;
 
@@ -31,7 +31,12 @@
   --gap: 14px;
   --file-button-height: 58px;
 
-  /* Calendar day states */
+  /* Traffic light status pills */
+  --ok-bg: #86efac;     --ok-text: #052e16;
+  --warn-bg: #fde047;   --warn-text: #3b2a00;
+  --bad-bg: #fda4af;    --bad-text: #4c0519;
+
+  /* Calendar day states (Planned screen) */
   --payday-bg: #fbcfe8;      --payday-text: #3b0726;
   --bill-bg: #fed7aa;        --bill-text: #431407;
   --spend-bg: rgba(236, 72, 153, 0.26);

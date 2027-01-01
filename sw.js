@@ -1,11 +1,11 @@
-const CACHE_NAME = "budget-v0.1";
+const CACHE_NAME = "budget-v0.2";
 const ASSETS = [
   "./",
-  "./index.html?v=0.1",
-  "./theme.css?v=0.1",
-  "./style.css?v=0.1",
-  "./helpers.js?v=0.1",
-  "./app.js?v=0.1"
+  "./index.html?v=0.2",
+  "./theme.css?v=0.2",
+  "./style.css?v=0.2",
+  "./helpers.js?v=0.2",
+  "./app.js?v=0.2"
 ];
 
 self.addEventListener("install", (event) => {
