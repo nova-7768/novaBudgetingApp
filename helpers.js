@@ -1,5 +1,5 @@
-/* Shared helpers for Monthly Budget (V0.2 BETA) — UK time & localStorage */
-const BUDGET_PREFIX = "budget_v02_";
+/* Shared helpers for Monthly Budget (V0.3 BETA) — UK time & localStorage */
+const BUDGET_PREFIX = "budget_v03_";
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTHS_LONG = [
   "January", "February", "March", "April", "May", "June",

@@ -1,4 +1,4 @@
-/* Monthly Budget App — V0.2 BETA (Safe to Spend + Planned Calendar) */
+/* Monthly Budget App — V0.3 BETA (Depleting fuel-gauge spending bars) */
 const DEFAULT_SETTINGS = {
   baselineNet: 3500,
   weeklyFoodTarget: 110,
@@ -30,9 +30,9 @@ let state = {
   monthlyBills: storeGet("monthlyBills", DEFAULT_MONTHLY_BILLS),
   yearlyBills: storeGet("yearlyBills", DEFAULT_YEARLY_BILLS),
   savingsGoals: storeGet("savingsGoals", DEFAULT_SAVINGS_GOALS),
-  payslips: storeGet("payslips", {}),   // { "YYYY-MM": { net: number, cycle: 4|5 } }
-  spends: storeGet("spends", {}),       // { "YYYY-MM-DD": [ { id, label, amount, bucket } ] }
-  impulsePark: storeGet("impulsePark", []), // [ { id, label, amount, addedAtMs } ]
+  payslips: storeGet("payslips", {}),
+  spends: storeGet("spends", {}),
+  impulsePark: storeGet("impulsePark", []),
   dismissed: storeGet("dismissed", {})
 };
 
@@ -126,7 +126,6 @@ function calcMonth(year, monthIndex) {
   const otherSpent = monthSpendTotal(year, monthIndex) - foodSpent - funSpent;
   const totalSpent = foodSpent + funSpent + otherSpent;
 
-  /* Safe to spend = food + fun allowance + unallocated buffer remaining after bills & servicing */
   const leftAfterCommitted = netPay - fixedBills - sinking;
   const safeToSpend = leftAfterCommitted - totalSpent;
   const leftToSave = leftAfterCommitted - foodTarget - funAllowance - otherSpent;
@@ -175,25 +174,47 @@ function renderHome() {
     `<tr class="${cls}"><td>${k}</td><td>${v}</td></tr>`
   ).join("");
 
-  renderBar("foodBar", "Food & living", c.foodSpent, c.foodTarget);
-  renderBar("funBar", "Guilt-free fun money", c.funSpent, c.funAllowance);
+  renderSpendingBar("foodBar", "Food & living", c.foodSpent, c.foodTarget);
+  renderSpendingBar("funBar", "Guilt-free fun money", c.funSpent, c.funAllowance);
 
   renderNotices(c);
   renderImpulseList();
   renderRecentLog();
 }
 
-function renderBar(id, title, spent, target) {
+/* Depleting "fuel gauge" bar for spending budgets:
+   Starts 100% green and drains down to 0%:
+   > 50% left = green ("ok"), 20–50% left = amber ("warn"), < 20% or over = red ("bad"). */
+function renderSpendingBar(id, title, spent, target) {
   const wrap = document.getElementById(id);
-  const pct = target > 0 ? Math.min(100, Math.round((spent / target) * 100)) : 0;
-  const cls = spent > target && target > 0 ? "bad" : (pct >= 80 ? "warn" : "");
-  const left = target - spent;
+  const safeTarget = Math.max(0, Number(target) || 0);
+  const left = safeTarget - spent;
+  const pctLeft = safeTarget > 0 ? Math.max(0, Math.min(100, Math.round((left / safeTarget) * 100))) : 0;
+
+  let cls = "ok";
+  let cueText = "OK";
+  if (left <= 0 || pctLeft < 20) {
+    cls = "bad";
+    cueText = left < 0 ? "Over" : "Low";
+  } else if (pctLeft <= 50) {
+    cls = "warn";
+    cueText = "Tight";
+  }
+
+  const labelRight = left >= 0
+    ? `<strong>${fmtMoney(left)} left</strong> <small>of ${fmtMoney(safeTarget)}</small>`
+    : `<strong>${fmtMoney(Math.abs(left))} over</strong> <small>of ${fmtMoney(safeTarget)}</small>`;
+
+  const ariaLabel = `${title}: ${left >= 0 ? fmtMoney(left) + " remaining" : fmtMoney(Math.abs(left)) + " over budget"} out of ${fmtMoney(safeTarget)} (${pctLeft}% left, status ${cueText})`;
+
   wrap.innerHTML = `
     <div class="barHead">
-      <span>${title}</span>
-      <span>${fmtMoney(spent)} / ${fmtMoney(target)} <small>(${left >= 0 ? fmtMoney(left) + " left" : fmtMoney(Math.abs(left)) + " over"})</small></span>
+      <span>${title}<span class="barCue ${cls}">${cueText}</span></span>
+      <span>${labelRight}</span>
     </div>
-    <div class="barTrack"><div class="barFill ${cls}" style="width:${pct}%"></div></div>
+    <div class="barTrack" role="progressbar" aria-label="${escapeHtml(ariaLabel)}" aria-valuemin="0" aria-valuemax="${safeTarget}" aria-valuenow="${Math.max(0, left)}">
+      <div class="barFill ${cls}" style="width:${pctLeft}%"></div>
+    </div>
   `;
 }
 
@@ -421,7 +442,9 @@ function renderSavingsGoals() {
         <span><strong>${escapeHtml(g.name)}</strong></span>
         <span>${fmtMoney(g.balance)} / ${fmtMoney(g.target)} (${pct}%)</span>
       </div>
-      <div class="barTrack"><div class="barFill" style="width:${pct}%"></div></div>
+      <div class="barTrack" role="progressbar" aria-label="${escapeHtml(g.name)}: ${fmtMoney(g.balance)} saved of ${fmtMoney(g.target)} (${pct}%)" aria-valuemin="0" aria-valuemax="${g.target}" aria-valuenow="${g.balance}">
+        <div class="barFill" style="width:${pct}%"></div>
+      </div>
     `;
     const row = document.createElement("div");
     row.className = "rowBtns";
@@ -936,7 +959,7 @@ document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
   renderAll();
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js?v=0.2").then(reg => {
+    navigator.serviceWorker.register("./sw.js?v=0.3").then(reg => {
       reg.addEventListener("updatefound", () => {
         const nw = reg.installing;
         if (!nw) return;
