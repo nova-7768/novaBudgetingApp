@@ -1,0 +1,44 @@
+/* BUDGET APP THEME (Option D: Berry & Peach) — V0.3 BETA */
+:root {
+  /* Background: a gradient between two colours, with two soft glows */
+  --bg-top: #261029;
+  --bg-bottom: #120c1a;
+  --glow-1: rgba(236, 72, 153, 0.35);   /* berry */
+  --glow-2: rgba(253, 186, 116, 0.22);  /* peach */
+
+  /* Text and accents */
+  --text: #fdf2f8;
+  --text-soft: #d6b8d9;
+  --accent: #ec4899;
+  --accent-2: #fdba74;
+  --on-accent: #190814;                 /* high-contrast text on accent buttons */
+
+  /* Frosted glass */
+  --glass: rgba(255, 255, 255, 0.08);
+  --glass-strong: rgba(38, 16, 41, 0.86);
+  --glass-edge: rgba(255, 255, 255, 0.18);
+  --blur: 14px;
+
+  /* Shape and depth */
+  --radius: 20px;
+  --radius-small: 12px;
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+
+  /* Size and spacing */
+  --font: system-ui, sans-serif;
+  --font-size: 16px;
+  --width: 34rem;
+  --gap: 14px;
+  --file-button-height: 58px;
+
+  /* Traffic light status pills & depleting spending bars */
+  --ok-bg: #86efac;     --ok-text: #052e16;
+  --warn-bg: #fde047;   --warn-text: #3b2a00;
+  --bad-bg: #fda4af;    --bad-text: #4c0519;
+
+  /* Calendar day states (Planned screen) */
+  --payday-bg: #fbcfe8;      --payday-text: #3b0726;
+  --bill-bg: #fed7aa;        --bill-text: #431407;
+  --spend-bg: rgba(236, 72, 153, 0.26);
+  --sinking-bg: #f5d0fe;     --sinking-text: #3b0764;
+}
